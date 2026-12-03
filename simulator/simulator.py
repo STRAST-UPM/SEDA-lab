@@ -18,6 +18,8 @@ HEARTBEAT_TOPIC = "seda/simulator/heartbeat"
 COMMAND_TOPIC = "seda/plants/+/components/+/commands/+"
 STATE_TOPIC_TEMPLATE = "seda/plants/mds/components/{component}/state"
 PUBLISH_INTERVAL_SECONDS = 5
+# Touched after every round of messages; the healthcheck reads its age.
+HEALTH_FILE = Path("/tmp/last_publish")
 CALIBRATION_PATH = Path(__file__).with_name("calibration.json")
 
 DEFAULT_CALIBRATION = {
@@ -281,12 +283,16 @@ def connect_with_retries() -> mqtt.Client:
 
 
 def ensure_connected(client: mqtt.Client) -> None:
+    # paho's network thread (loop_start) connects and reconnects by itself,
+    # with the delays set in reconnect_delay_set. Only wait for it here:
+    # calling reconnect() while the broker's CONNACK is on its way drops that
+    # handshake and opens another socket, and in a loop it can use up the
+    # container's local ports and never connect.
+    if client.is_connected():
+        return
+    print("Waiting for the MQTT connection...", flush=True)
     while not client.is_connected():
-        try:
-            client.reconnect()
-        except OSError as exc:
-            print(f"MQTT reconnect failed: {exc}. Retrying in 5 seconds...", flush=True)
-            time.sleep(5)
+        time.sleep(0.1)
 
 
 def build_heartbeat_payload() -> str:
@@ -516,6 +522,7 @@ def main() -> None:
         publish_heartbeat(client)
         publish_sensor_telemetry(client, values)
         publish_states(client)
+        HEALTH_FILE.touch()
         time.sleep(PUBLISH_INTERVAL_SECONDS)
 
 
