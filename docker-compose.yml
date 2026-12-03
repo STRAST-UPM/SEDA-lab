@@ -100,11 +100,13 @@ services:
     depends_on:
       - mosquitto
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import os, socket; s=socket.create_connection((os.getenv('MQTT_HOST', 'mosquitto'), int(os.getenv('MQTT_PORT', '1883'))), 5); s.close()\""]
+      # Healthy while the simulator publishes: it touches /tmp/last_publish
+      # after every round of messages (every 5 s).
+      test: ["CMD-SHELL", "python -c \"import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/last_publish') > 30)\""]
       interval: 10s
       timeout: 6s
-      retries: 5
-      start_period: 10s
+      retries: 3
+      start_period: 20s
     networks:
       - seda_net
 
